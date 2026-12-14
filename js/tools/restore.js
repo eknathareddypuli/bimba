@@ -156,6 +156,33 @@
     }
   }
 
+  // Scratch brush repair: fill the painted pixels (mask=1) from their surroundings, ring by ring (thin scratches, creases, spots).
+  function inpaint(img, mask) {
+    const w = img.width, h = img.height, d = img.data, known = new Uint8Array(w * h);
+    let hole = [];
+    for (let i = 0; i < mask.length; i++) { if (mask[i]) hole.push(i); else known[i] = 1; }
+    for (let guard = 0; hole.length && guard < 600; guard++) {
+      const fill = [], vals = [], rest = [];
+      for (const p of hole) {
+        const x = p % w, y = (p / w) | 0; let sr = 0, sg = 0, sb = 0, sw = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const yy = y + dy; if (yy < 0 || yy >= h) continue;
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = x + dx; if (xx < 0 || xx >= w || (!dx && !dy)) continue;
+            const q = yy * w + xx; if (!known[q]) continue;
+            const wt = 1 / (dx * dx + dy * dy);
+            sr += d[q * 4] * wt; sg += d[q * 4 + 1] * wt; sb += d[q * 4 + 2] * wt; sw += wt;
+          }
+        }
+        if (sw > 0) { fill.push(p); vals.push(sr / sw, sg / sw, sb / sw); } else rest.push(p);
+      }
+      if (!fill.length) break;
+      fill.forEach((p, i) => { d[p * 4] = vals[i * 3]; d[p * 4 + 1] = vals[i * 3 + 1]; d[p * 4 + 2] = vals[i * 3 + 2]; known[p] = 1; });
+      hole = rest;
+    }
+    return img;
+  }
+
   async function run(canvas, opt, onProgress) {
     const w = canvas.width, h = canvas.height, ctx = canvas.getContext('2d');
     const img = ctx.getImageData(0, 0, w, h);
@@ -180,7 +207,7 @@
         img = await IL.loadImage(fs[0]); name = fs[0].name.replace(/\.[^.]+$/, '');
         const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
         before = IL.toCanvas(img, Math.round(img.naturalWidth * k), Math.round(img.naturalHeight * k));
-        after = null; out.innerHTML = ''; go.disabled = false;
+        after = null; out.innerHTML = ''; go.disabled = false; undo.length = 0; $('#rsUn').disabled = true; mask = null; hasMarks = false; $('#rsRep').disabled = true; $('#rsCl').disabled = true;
         draw(); log.set(fs[0].name + ' · ' + before.width + '×' + before.height);
       } catch (e) { log.set(IL.t('c.failed') + ': ' + e.message, 'err'); }
     }, 'image/*', false));
@@ -199,6 +226,15 @@
         ['none', 'sepia', 'warm', 'cool', 'teal', 'mono'].map(k => `<option value="${k}">${IL.t('rs.t.' + k)}</option>`).join('') + '</select></div>';
     root.appendChild(c2);
     root.appendChild(IL.el('div', 'note', IL.t('rs.note')));
+    const brush = IL.el('div', 'brushbox');
+    brush.innerHTML =
+      '<h4>' + IL.t('rs.brush') + '</h4><p class="ds-hint">' + IL.t('rs.brushhint') + '</p>' +
+      '<div class="ctl"><label class="chk"><input type="checkbox" id="rsBo"> ' + IL.t('rs.brushon') + '</label>' +
+      '<div class="field range"><label>' + IL.t('rs.size') + '</label><input type="range" id="rsBs" min="2" max="40" value="10"></div></div>' +
+      '<div class="actions" style="margin-top:10px"><button class="btn ghost" id="rsRep" type="button" disabled>' + IL.t('rs.repair') + '</button>' +
+      '<button class="btn ghost" id="rsUn" type="button" disabled>' + IL.t('rs.undo') + '</button>' +
+      '<button class="btn ghost" id="rsCl" type="button" disabled>' + IL.t('rs.clear') + '</button></div>';
+    root.appendChild(brush);
 
     const actions = IL.el('div', 'actions');
     const go = IL.el('button', 'btn', IL.t('rs.run')); go.disabled = true;
@@ -210,21 +246,61 @@
     const $ = s => root.querySelector(s);
     $('#rsK').oninput = () => { $('#rsV').textContent = $('#rsK').value; };
 
+    let mask = null, painting = false, last = null, hasMarks = false; const undo = [];
+    const paintOn = () => $('#rsBo').checked;
     function draw() {
       if (!before) return;
       view.style.display = '';
       const w = before.width, h = before.height; cv.width = w; cv.height = h;
       const x = cv.getContext('2d');
-      if (!after) { x.drawImage(before, 0, 0); return; }
-      x.drawImage(after, 0, 0);
-      x.save(); x.beginPath(); x.rect(0, 0, w * split, h); x.clip(); x.drawImage(before, 0, 0); x.restore();
-      x.fillStyle = '#c084fc'; const lw = Math.max(2, w / 400); x.fillRect(w * split - lw / 2, 0, lw, h);
-      cv.style.cursor = 'ew-resize';
+      if (!after) x.drawImage(before, 0, 0);
+      else {
+        x.drawImage(after, 0, 0);
+        x.save(); x.beginPath(); x.rect(0, 0, w * split, h); x.clip(); x.drawImage(before, 0, 0); x.restore();
+        x.fillStyle = '#c084fc'; const lw = Math.max(2, w / 400); x.fillRect(w * split - lw / 2, 0, lw, h);
+      }
+      if (mask && hasMarks) { x.globalAlpha = .6; x.drawImage(mask, 0, 0); x.globalAlpha = 1; }
+      cv.style.cursor = paintOn() ? 'crosshair' : (after ? 'ew-resize' : 'default');
     }
+    const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
     const mv = e => { const r = cv.getBoundingClientRect(); split = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); draw(); };
-    cv.onpointerdown = e => { if (after) { drag = true; cv.setPointerCapture(e.pointerId); mv(e); } };
-    cv.onpointermove = e => { if (drag) mv(e); };
-    cv.onpointerup = () => { drag = false; };
+    function stroke(p) {
+      if (!mask || mask.width !== before.width) { mask = IL.el('canvas'); mask.width = before.width; mask.height = before.height; }
+      const x = mask.getContext('2d'), r = Math.max(1, +$('#rsBs').value * before.width / 700);
+      x.strokeStyle = x.fillStyle = '#ff3b6b'; x.lineCap = x.lineJoin = 'round'; x.lineWidth = r * 2;
+      x.beginPath(); if (last) { x.moveTo(last[0], last[1]); x.lineTo(p[0], p[1]); x.stroke(); } else { x.arc(p[0], p[1], r, 0, 7); x.fill(); }
+      last = p; hasMarks = true; $('#rsRep').disabled = false; $('#rsCl').disabled = false; draw();
+    }
+    cv.onpointerdown = e => {
+      if (paintOn()) { painting = true; last = null; cv.setPointerCapture(e.pointerId); stroke(at(e)); }
+      else if (after) { drag = true; cv.setPointerCapture(e.pointerId); mv(e); }
+    };
+    cv.onpointermove = e => { if (painting) stroke(at(e)); else if (drag) mv(e); };
+    cv.onpointerup = cv.onpointercancel = () => { drag = false; painting = false; last = null; };
+    $('#rsBo').onchange = draw;
+    const clearMarks = () => { mask = null; hasMarks = false; $('#rsRep').disabled = true; $('#rsCl').disabled = true; draw(); };
+    $('#rsCl').onclick = clearMarks;
+    async function showResult() {
+      if (!after) return;
+      out.innerHTML = ''; out.appendChild(IL.download(await IL.canvasToBlob(after, 'image/png'), name + '-restored.png'));
+    }
+    $('#rsRep').onclick = async () => {
+      if (!before || !hasMarks) return;
+      const target = after || before, tc = target.getContext('2d', { willReadFrequently: true });
+      undo.push({ which: after ? 'after' : 'before', data: tc.getImageData(0, 0, target.width, target.height) }); if (undo.length > 6) undo.shift();
+      const m = mask.getContext('2d').getImageData(0, 0, mask.width, mask.height).data, w = target.width, h = target.height;
+      const hole = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[(y * w + x) * 4 + 3] > 60) {
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h) hole[yy * w + xx] = 1; }
+      }
+      tc.putImageData(inpaint(tc.getImageData(0, 0, w, h), hole), 0, 0);
+      $('#rsUn').disabled = false; clearMarks(); await showResult(); log.set(IL.t('c.done'), 'ok');
+    };
+    $('#rsUn').onclick = async () => {
+      const u = undo.pop(); if (!u) return;
+      (u.which === 'after' ? after : before).getContext('2d').putImageData(u.data, 0, 0);
+      $('#rsUn').disabled = !undo.length; draw(); await showResult();
+    };
 
     go.onclick = async () => {
       go.disabled = true; out.innerHTML = '';
@@ -243,5 +319,5 @@
     };
   });
 
-  IL.restore = { run, despeckle, fixTone, sharpen, tint };     // exposed for tests
+  IL.restore = { run, despeckle, fixTone, sharpen, tint, inpaint };     // exposed for tests
 })(window.Bimba);

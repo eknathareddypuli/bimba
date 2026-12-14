@@ -100,7 +100,7 @@
       const frac = comp.area / (w * h);
       if (frac < 0.12 || frac > 0.97) continue;
       const q = [comp.tl, comp.tr, comp.br, comp.bl].map(p => [p[0] / k, p[1] / k]);
-      if (dist(q[0], q[1]) > 20 && dist(q[0], q[3]) > 20) return q;
+      if (dist(q[0], q[1]) > 20 && dist(q[0], q[3]) > 20) { q.found = true; return q; }
     }
     const W = srcCanvas.width, H = srcCanvas.height, m = 0.08;
     return [[W * m, H * m], [W * (1 - m), H * m], [W * (1 - m), H * (1 - m)], [W * m, H * (1 - m)]];
@@ -187,38 +187,80 @@
   }
 
   // ---------- minimal PDF writer (JPEG pages) ----------
-  function buildPDF(pages, sizeMode, margin) {
+  // pages: [{ w, h, jpeg:Uint8Array, words?:[{t,x0,y0,x1,y1}] }]   (words, in image pixels, become an invisible text layer)
+  // opts : { pageNumbers:boolean }
+  function buildPDF(pages, sizeMode, margin, opts) {
+    opts = opts || {};
     margin = Math.max(0, +margin || 0);                       // points; only used for A4 / Letter pages
     const enc = new TextEncoder(), parts = [], offs = [];
     let len = 0;
     const push = u8 => { parts.push(u8); len += u8.length; };
     const str = s => push(enc.encode(s));
     const obj = (id, body) => { offs[id] = len; str(id + ' 0 obj\n' + body + '\nendobj\n'); };
+    const n = pages.length, hasText = pages.some(p => p.words && p.words.length), nums = !!opts.pageNumbers;
+    let next = 3 + n * 3;
+    const idHelv = nums ? next++ : 0;
+    const idF0 = hasText ? next++ : 0, idCid = hasText ? next++ : 0, idDesc = hasText ? next++ : 0, idTou = hasText ? next++ : 0;
+    const idInfo = next++, total = next;
+    const codes = new Map();                                  // character → 2-byte code for the invisible font
+    const codeOf = ch => { let c = codes.get(ch); if (!c) { c = codes.size + 1; codes.set(ch, c); } return c; };
+    const hex4 = v => ('0000' + v.toString(16)).slice(-4);
+    const fontRes = '/Font << ' + (hasText ? '/F1 ' + idF0 + ' 0 R ' : '') + (nums ? '/F2 ' + idHelv + ' 0 R ' : '') + '>>';
+
     str('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
-    const n = pages.length, kids = [];
+    const kids = [];
     for (let i = 0; i < n; i++) kids.push((3 + i * 3) + ' 0 R');
     obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
     obj(2, '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + n + ' >>');
     pages.forEach((pg, i) => {
       const pid = 3 + i * 3, cid = pid + 1, iid = pid + 2;
+      const m = nums ? Math.max(margin, 24) : margin;
       let pw, ph;
       if (sizeMode === 'a4' || sizeMode === 'letter') {
         const [bw, bh] = sizeMode === 'a4' ? [595.28, 841.89] : [612, 792];
         [pw, ph] = pg.w > pg.h ? [bh, bw] : [bw, bh];
-      } else { pw = pg.w * 72 / 150 + 2 * margin; ph = pg.h * 72 / 150 + 2 * margin; }
-      const aw = Math.max(1, pw - 2 * margin), ah = Math.max(1, ph - 2 * margin);
+      } else { pw = pg.w * 72 / 150 + 2 * m; ph = pg.h * 72 / 150 + 2 * m; }
+      const aw = Math.max(1, pw - 2 * m), ah = Math.max(1, ph - 2 * m);
       const s = Math.min(aw / pg.w, ah / pg.h), dw = pg.w * s, dh = pg.h * s, dx = (pw - dw) / 2, dy = (ph - dh) / 2;
-      obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`);
-      const content = `q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${dx.toFixed(2)} ${dy.toFixed(2)} cm /Im0 Do Q`;
+      let content = `q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${dx.toFixed(2)} ${dy.toFixed(2)} cm /Im0 Do Q`;
+      if (pg.words && pg.words.length) {                      // invisible text (render mode 3) laid over each recognised word
+        for (const wd of pg.words) {
+          const chars = Array.from(wd.t || ''); if (!chars.length) continue;
+          const hpt = Math.max(1, (wd.y1 - wd.y0) * s), fs = hpt * 0.85, natural = chars.length * fs * 0.5;
+          const tz = Math.min(1000, Math.max(1, ((wd.x1 - wd.x0) * s) / natural * 100));
+          const x = dx + wd.x0 * s, y = dy + (pg.h - wd.y1) * s + hpt * 0.2;
+          content += `\nBT /F1 ${fs.toFixed(2)} Tf ${tz.toFixed(1)} Tz 3 Tr ${x.toFixed(2)} ${y.toFixed(2)} Td <${chars.map(c => hex4(codeOf(c))).join('')}> Tj ET`;
+        }
+      }
+      if (nums) {
+        const label = (i + 1) + ' / ' + n;
+        content += `\nBT /F2 9 Tf 0.4 g ${(pw / 2 - label.length * 2.4).toFixed(2)} ${Math.max(8, m / 2 - 3).toFixed(2)} Td (${label}) Tj ET`;
+      }
+      obj(pid, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 ${iid} 0 R >> ${fontRes} >> /Contents ${cid} 0 R >>`);
       obj(cid, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
       offs[iid] = len;
       str(`${iid} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.jpeg.length} >>\nstream\n`);
       push(pg.jpeg); str('\nendstream\nendobj\n');
     });
-    const total = 3 + n * 3, xref = len;
+    if (nums) obj(idHelv, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    if (hasText) {
+      obj(idF0, `<< /Type /Font /Subtype /Type0 /BaseFont /BimbaText /Encoding /Identity-H /DescendantFonts [${idCid} 0 R] /ToUnicode ${idTou} 0 R >>`);
+      obj(idCid, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /BimbaText /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${idDesc} 0 R /DW 500 /CIDToGIDMap /Identity >>`);
+      obj(idDesc, '<< /Type /FontDescriptor /FontName /BimbaText /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>');
+      const dest = ch => { const cp = ch.codePointAt(0); if (cp <= 0xFFFF) return hex4(cp); const v = cp - 0x10000; return hex4(0xD800 + (v >> 10)) + hex4(0xDC00 + (v & 1023)); };
+      const ent = [...codes.entries()]; let bf = '';
+      for (let k = 0; k < ent.length; k += 100) {
+        const chunk = ent.slice(k, k + 100);
+        bf += chunk.length + ' beginbfchar\n' + chunk.map(([ch, c]) => '<' + hex4(c) + '> <' + dest(ch) + '>').join('\n') + '\nendbfchar\n';
+      }
+      const cmap = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n' + bf + 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend';
+      obj(idTou, `<< /Length ${cmap.length} >>\nstream\n${cmap}\nendstream`);
+    }
+    obj(idInfo, '<< /Producer (Bimba - made offline in your browser) >>');
+    const xref = len;
     let x = 'xref\n0 ' + total + '\n0000000000 65535 f \n';
     for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
-    str(x + 'trailer\n<< /Size ' + total + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+    str(x + 'trailer\n<< /Size ' + total + ' /Root 1 0 R /Info ' + idInfo + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF');
     return new Blob(parts, { type: 'application/pdf' });
   }
 
@@ -239,6 +281,76 @@
       } catch (e) { log.set(IL.t('c.failed') + ': ' + e.message, 'err'); }
     }, 'image/*', false);
     root.appendChild(dz);
+
+    // ---------- live camera: auto-captures a page when it holds still, then waits for the next one ----------
+    const camRow = IL.el('div', 'actions'); camRow.style.marginTop = '12px';
+    const camBtn = IL.el('button', 'btn ghost', '▣ ' + IL.t('ds.cam')); camBtn.type = 'button';
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) camBtn.style.display = 'none';
+    camRow.appendChild(camBtn); root.appendChild(camRow);
+    const cam = IL.el('div', 'ds-cam'); cam.style.display = 'none';
+    cam.innerHTML =
+      '<div class="ds-stage cam-stage"><video playsinline muted></video><canvas class="cam-ov"></canvas><div class="cam-flash"></div></div>' +
+      '<p class="ds-hint" id="dsCamMsg"></p>' +
+      '<div class="actions"><label class="chk"><input type="checkbox" id="dsCamA" checked> ' + IL.t('ds.camauto') + '</label>' +
+      '<button class="btn" id="dsCamShot" type="button">' + IL.t('ds.camshot') + '</button>' +
+      '<button class="btn ghost" id="dsCamDone" type="button">' + IL.t('ds.camstop') + '</button></div>';
+    root.appendChild(cam);
+    let stream = null, timer = 0, prevQ = null, steady = 0, armed = true, still = 0;
+    const camVideo = () => cam.querySelector('video');
+    function stopCam() {
+      clearTimeout(timer); timer = 0;
+      if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+      cam.style.display = 'none'; camBtn.style.display = (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) ? '' : 'none';
+    }
+    if (IL.onClose) IL.onClose(stopCam);
+    const camMsg = t => { cam.querySelector('#dsCamMsg').textContent = t; };
+    async function startCam() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      } catch (e) { log.set(IL.t('ds.camerr', { msg: e && e.message || e }), 'err'); return; }
+      const v = camVideo(); v.srcObject = stream; v.muted = true; await v.play().catch(() => {});
+      cam.style.display = ''; camBtn.style.display = 'none'; prevQ = null; steady = 0; armed = true; still = 0;
+      camMsg(IL.t('ds.camlook')); scan();
+    }
+    function scan() {
+      const v = camVideo(), ov = cam.querySelector('.cam-ov');
+      if (!stream) return;
+      if (v.videoWidth) {
+        const k = Math.min(1, 320 / v.videoWidth), w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
+        const sm = IL.el('canvas'); sm.width = w; sm.height = h; sm.getContext('2d').drawImage(v, 0, 0, w, h);
+        const q = autoDetect(sm), found = !!q.found;
+        let move = 1;
+        if (found && prevQ) move = Math.max(...q.map((p, i) => dist(p, prevQ[i]))) / w;
+        prevQ = found ? q : null;
+        const calm = found && move < 0.02;
+        steady = calm ? steady + 1 : 0;
+        if (!armed) { still = calm ? 0 : still + 1; if (still >= 3) { armed = true; still = 0; camMsg(IL.t('ds.camlook')); } }
+        ov.width = v.videoWidth; ov.height = v.videoHeight;
+        const x = ov.getContext('2d');
+        if (found) {
+          x.strokeStyle = steady >= 2 ? '#4ade80' : '#c084fc'; x.lineWidth = Math.max(3, ov.width / 200);
+          x.beginPath(); q.forEach((p, i) => (i ? x.lineTo(p[0] / k, p[1] / k) : x.moveTo(p[0] / k, p[1] / k))); x.closePath(); x.stroke();
+        }
+        if (armed && found) camMsg(IL.t('ds.camhold'));
+        if (armed && steady >= 4 && cam.querySelector('#dsCamA').checked) { armed = false; steady = 0; still = 0; shoot(); }
+      }
+      timer = setTimeout(scan, 250);
+    }
+    async function shoot() {
+      const v = camVideo(); if (!stream || !v.videoWidth) return;
+      const s = Math.min(1, SRC_MAX / Math.max(v.videoWidth, v.videoHeight));
+      const frame = IL.el('canvas'); frame.width = Math.round(v.videoWidth * s); frame.height = Math.round(v.videoHeight * s);
+      frame.getContext('2d').drawImage(v, 0, 0, frame.width, frame.height);
+      const fl = cam.querySelector('.cam-flash'); fl.classList.add('on'); setTimeout(() => fl.classList.remove('on'), 160);
+      const q = autoDetect(frame), [w, h] = outSize(q, OUT_MAX);
+      const cv = enhance(warp(frame, q, w, h), $('#dsM').value);
+      const blob = await IL.canvasToBlob(cv, 'image/jpeg', 0.88);
+      pages.push({ w: cv.width, h: cv.height, jpeg: new Uint8Array(await blob.arrayBuffer()), thumb: URL.createObjectURL(blob) });
+      renderPages(); camMsg(IL.t('ds.camn', { n: pages.length }) + ' — ' + IL.t('ds.camnext'));
+    }
+    camBtn.onclick = startCam;
+    cam.querySelector('#dsCamShot').onclick = () => { armed = false; shoot(); };
+    cam.querySelector('#dsCamDone').onclick = stopCam;
 
     const editor = IL.el('div', 'ds-editor'); editor.style.display = 'none';
     editor.innerHTML =

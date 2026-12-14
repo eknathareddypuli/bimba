@@ -32,7 +32,8 @@
   // Tesseract is happiest when a text line is ~50-70 px tall. Measure the typical line (ink-row run) height and
   // scale to that, instead of blindly enlarging small images (which garbles already-large text).
   function lineHeight(img) {
-    const s = Math.min(1, 1000 / img.naturalWidth), w = Math.max(8, Math.round(img.naturalWidth * s)), h = Math.max(8, Math.round(img.naturalHeight * s));
+    const IW = img.naturalWidth || img.width, IH = img.naturalHeight || img.height;
+    const s = Math.min(1, 1000 / IW), w = Math.max(8, Math.round(IW * s)), h = Math.max(8, Math.round(IH * s));
     const d = IL.toCanvas(img, w, h).getContext('2d').getImageData(0, 0, w, h).data, g = new Uint8Array(w * h);
     const hist = new Uint32Array(256);
     for (let i = 0, p = 0; p < g.length; i += 4, p++) { const v = (d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114) | 0; g[p] = v; hist[v]++; }
@@ -57,11 +58,12 @@
 
   // grayscale + percentile contrast; resize so text lines land near the size Tesseract likes
   function prepare(img) {
+    const IW = img.naturalWidth || img.width, IH = img.naturalHeight || img.height;
     const lh = lineHeight(img);
     let k = 1;
     if (lh > 0) { k = Math.min(3, Math.max(0.5, 60 / lh)); if (k > 0.8 && k < 1.25) k = 1; }
-    else { const m = Math.min(img.naturalWidth, img.naturalHeight); k = m < 900 ? Math.min(3, 1200 / m) : 1; }
-    const c = IL.toCanvas(img, Math.max(8, Math.round(img.naturalWidth * k)), Math.max(8, Math.round(img.naturalHeight * k)));
+    else { const m = Math.min(IW, IH); k = m < 900 ? Math.min(3, 1200 / m) : 1; }
+    const c = IL.toCanvas(img, Math.max(8, Math.round(IW * k)), Math.max(8, Math.round(IH * k)));
     const x = c.getContext('2d'), id = x.getImageData(0, 0, c.width, c.height), d = id.data;
     const hist = new Uint32Array(256);
     for (let i = 0; i < d.length; i += 4) { const g = (d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114) | 0; d[i] = d[i + 1] = d[i + 2] = g; hist[g]++; }
@@ -73,8 +75,11 @@
       for (let i = 0; i < d.length; i += 4) { const v = (d[i] - lo) * s; d[i] = d[i + 1] = d[i + 2] = v < 0 ? 0 : v > 255 ? 255 : v; }
     }
     x.putImageData(id, 0, 0);
+    c.__k = c.width / IW;
     return c;
   }
+
+  IL.ocr = { LANGS, getWorker, prepare };
 
   IL.register('ocr', function (root) {
     let img = null, name = 'text';
