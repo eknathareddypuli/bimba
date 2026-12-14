@@ -6,7 +6,10 @@ Offline image toolkit — part of the [EknathaLabs](https://eknathalabs.com) eco
 
 Live: [bimba.eknathalabs.com](https://bimba.eknathalabs.com) · Sibling project: [Patram](https://patram.eknathalabs.com) (PDF toolkit)
 
-## Tools (16)
+## New in v4
+Drop files anywhere on the page (or paste) → "What do you want to do?" chooser · HEIC → JPG · Searchable PDF (OCR text layer) · PDF → images · Adjust (light/colour) · Smart compress (SSIM) · Scratch brush in Photo restore · live-camera Document scanner with auto-capture · Image → PDF drag-reorder/rotate/page numbers · GPS warning on upload · sample images · installable PWA with Android share target · iOS canvas-size guard.
+
+## Tools (20)
 
 | Group | Tool | Notes |
 |---|---|---|

@@ -6,12 +6,30 @@
 <!-- Pages can only talk to this site and the visitor counter. 'wasm-unsafe-eval' is needed by the on-device AI (WebAssembly). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: data: https://api.counterapi.dev; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>Bimba — Offline Image Toolkit</title>
-<meta name="description" content="Bimba — offline image toolkit. Convert, compress, resize, remove backgrounds, OCR, scan documents &amp; more. No uploads, runs entirely in your browser.">
+<meta name="description" content="Bimba — free offline image toolkit. Compress, convert, resize, remove backgrounds, OCR, scan documents, HEIC to JPG, PDF tools &amp; more. No uploads: everything runs in your browser.">
+<meta name="theme-color" content="#0b0d14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="canonical" href="https://bimba.eknathalabs.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Bimba · EknathaLabs">
+<meta property="og:title" content="Bimba — free offline image toolkit">
+<meta property="og:description" content="Compress, convert, scan, OCR, remove backgrounds and more — 100% in your browser. No uploads, no signup.">
+<meta property="og:url" content="https://bimba.eknathalabs.com/">
+<meta property="og:image" content="https://bimba.eknathalabs.com/icons/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Bimba — free offline image toolkit">
+<meta name="twitter:description" content="Your images never leave this tab. 20 tools, 12 languages, free.">
+<meta name="twitter:image" content="https://bimba.eknathalabs.com/icons/og.png">
 <link rel="stylesheet" href="css/styles.css">
 <!-- offline proof: must load first so it can observe every request -->
 <script src="js/proof.js"></script>
 </head>
 <body>
+<a class="skip" href="#tasks" data-i18n="a11y.skip">Skip to tools</a>
+<noscript><div class="noscript">Bimba needs JavaScript — it does all the work in your browser, nothing is uploaded. Tools: Compress, Convert, Resize, Crop, Rotate &amp; flip, Adjust, Watermark, Photo restore, Document scanner, Image → PDF, PDF → images, Searchable PDF, Compress to size, HEIC → JPG, Pixel diff, Favicon set, Strip EXIF, Background remover, Upscaler, OCR.</div></noscript>
 <div class="gradient-bg"></div>
 <div class="noise"></div>
 
@@ -35,9 +53,14 @@
       <span class="badge-pill"><span class="blip"></span> <span data-i18n="hero.badge">your images never leave this tab</span></span>
       <h1 data-i18n-html="hero.title">Image tools that <span class="grad">just work</span>, instantly.</h1>
       <p class="lede" data-i18n-html="hero.lede"><b>Convert, compress, resize, crop</b> &mdash; every operation runs on your own machine. No uploads, no signup, no waiting. Drag the slider to watch it happen live.</p>
+      <div class="dropcard" id="heroDrop" role="button" tabindex="0" data-i18n-attr="aria-label:hub.choose">
+        <div class="dc-ico" aria-hidden="true">⇪</div>
+        <div class="dc-txt"><b data-i18n="hub.drag">Drop images or PDFs anywhere on this page</b><small data-i18n="hub.dragsub">or paste with Ctrl+V · nothing is uploaded</small></div>
+        <span class="btn-primary dc-btn" data-i18n="hub.choose">Choose files</span>
+      </div>
       <div class="cta-row">
-        <button class="btn-primary" id="startBtn" data-i18n="hero.cta">Start editing &rarr;</button>
-        <span class="sub" data-i18n-html="hero.sub"><b>16</b> tools &middot; <b>0</b> uploads</span>
+        <button class="btn-ghost" id="startBtn" data-i18n="hero.cta">Start editing &rarr;</button>
+        <span class="sub" data-i18n-html="hero.sub"><b>20</b> tools &middot; <b>0</b> uploads</span>
       </div>
     </div>
     <div class="demo">
@@ -51,6 +74,16 @@
     </div>
   </section>
 
+  <section class="tasks" id="tasks" aria-labelledby="tasksH">
+    <div class="tasks-head">
+      <h2 id="tasksH" data-i18n="hub.title">What do you want to do?</h2>
+      <label class="searchbox"><span class="sr" data-i18n="hub.search">Search tools — press /</span>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:hub.search"><kbd>/</kbd></label>
+    </div>
+    <div class="intents" id="intents"></div>
+    <div class="filters" id="filters" role="group"></div>
+  </section>
+
   <div id="primary"></div>
   <main id="grid"></main>
 </div>
@@ -59,7 +92,7 @@
   <div class="wrap">
     <div data-i18n-html="footer.part">Part of the <b>EknathaLabs</b> ecosystem &middot; offline-first tools &middot; <a href="https://eknathalabs.com">eknathalabs.com</a></div>
     <div class="sib" data-i18n-html="footer.sib">sibling project &mdash; <a href="https://patram.eknathalabs.com">Patram</a>, the PDF toolkit</div>
-    <div class="sib flinks"><a href="#" id="ethLink" data-i18n="footer.ethics">Responsible use</a> &middot; <a href="#" id="proofLink" data-i18n="footer.proof">Offline proof</a></div>
+    <div class="sib flinks"><a href="#" id="ethLink" data-i18n="footer.ethics">Responsible use</a> &middot; <a href="#" id="proofLink" data-i18n="footer.proof">Offline proof</a> &middot; <a href="https://github.com/eknathareddypuli/bimba" rel="noopener" data-i18n="footer.src">Source code</a></div>
   </div>
 </footer>
 
@@ -80,6 +113,7 @@
 <!-- core -->
 <script src="js/helpers.js"></script>
 <script src="js/i18n.js"></script>
+<script src="js/core.js"></script>
 
 <!-- language packs (English is the master; missing keys fall back to it) -->
 <script src="js/lang/en.js"></script>
@@ -116,8 +150,13 @@
 <script src="js/tools/bgremove.js"></script>
 <script src="js/tools/upscale.js"></script>
 <script src="js/tools/ocr.js"></script>
+<script src="js/tools/searchable.js"></script>
+<script src="js/tools/heic.js"></script>
+<script src="js/tools/adjust.js"></script>
+<script src="js/tools/pdf2img.js"></script>
 
 <!-- app boot + hero demo -->
+<script src="js/hub.js"></script>
 <script src="js/app.js"></script>
 <script src="js/hero-demo.js"></script>
 <script src="js/visitors.js"></script>

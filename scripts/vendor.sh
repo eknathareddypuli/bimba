@@ -37,4 +37,14 @@ for l in eng hin ben tam tel kan mal mar ori pan; do cp "$NM/@tesseract.js-data/
 curl -fL https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx -o "$ROOT/models/u2netp.onnx"
 echo "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8  $ROOT/models/u2netp.onnx" | sha256sum -c -
 
+# --- PDF reader (pdf.js 3.11.174, Apache-2.0) ---
+mkdir -p "$ROOT/vendor/pdfjs"
+cp "$NM/pdfjs-dist/build/pdf.min.js" "$NM/pdfjs-dist/build/pdf.worker.min.js" "$NM/pdfjs-dist/LICENSE" "$ROOT/vendor/pdfjs/"
+
+# --- HEIC decoder (libheif-js 1.19.8, LGPL-3.0, WebAssembly) ---
+mkdir -p "$ROOT/vendor/heif"
+cp "$NM/libheif-js/libheif-wasm/libheif-bundle.js" "$ROOT/vendor/heif/libheif.js" 2>/dev/null || cp "$NM/libheif-js/libheif/libheif.js" "$ROOT/vendor/heif/libheif.js"
+cp "$NM/libheif-js/libheif-wasm/libheif.wasm" "$ROOT/vendor/heif/libheif.wasm" 2>/dev/null || true
+cp "$NM/libheif-js/LICENSE" "$ROOT/vendor/heif/LICENSE" 2>/dev/null || true
+
 echo "done — ZIP helper vendor/fflate.min.js is kept in the repo as-is."
